@@ -165,7 +165,7 @@ public class MainActivity extends Activity {
         } else if (command.contains("वाईफाई") || command.contains("wi-fi") || command.contains("wifi")) {
             openIntent(new Intent(Settings.Panel.ACTION_WIFI), "वाई-फाई सेटिंग खोल रहा हूँ।");
         } else if (command.contains("ब्लूटूथ") || command.contains("bluetooth")) {
-            openIntent(new Intent(Settings.Panel.ACTION_BLUETOOTH), "ब्लूटूथ सेटिंग खोल रहा हूँ।");
+            openIntent(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "ब्लूटूथ सेटिंग खोल रहा हूँ।");
         } else if (command.contains("इंटरनेट") || command.contains("नेटवर्क सेटिंग")) {
             openIntent(new Intent(Settings.ACTION_WIRELESS_SETTINGS), "नेटवर्क सेटिंग खोल रहा हूँ।");
         } else if (command.contains("आवाज़ बढ़ाओ") || command.contains("वॉल्यूम बढ़ाओ") || command.contains("volume up")) {
