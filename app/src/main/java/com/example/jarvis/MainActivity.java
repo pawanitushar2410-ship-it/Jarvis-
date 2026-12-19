@@ -114,6 +114,14 @@ public class MainActivity extends Activity {
         launchWakeService();
     }
 
+    private void controlWakeService(String action) {
+        try {
+            Intent service = new Intent(this, WakeWordService.class);
+            service.setAction(action);
+            startService(service);
+        } catch (Exception ignored) { }
+    }
+
     private void launchWakeService() {
         try {
             Intent service = new Intent(this, WakeWordService.class);
@@ -151,6 +159,7 @@ public class MainActivity extends Activity {
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "JARVIS को हिंदी में आदेश दें");
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         try {
+            controlWakeService("PAUSE");
             startActivityForResult(intent, SPEECH_REQUEST);
         } catch (Exception e) {
             say("आवाज़ पहचान शुरू नहीं हुई। Google ऐप या Speech Services अपडेट करें।");
@@ -188,6 +197,7 @@ public class MainActivity extends Activity {
             } else if (result != RESULT_CANCELED) {
                 say("आवाज़ पहचान में समस्या आई। फिर कोशिश करें।");
             }
+            controlWakeService("RESUME");
         }
     }
 
