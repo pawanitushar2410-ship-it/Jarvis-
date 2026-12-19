@@ -9,6 +9,7 @@ import java.util.*;
 public class WakeWordService extends Service {
     private SpeechRecognizer recognizer;
     private boolean stopping = false;
+    private boolean listeningPaused = false;
     private static final String CHANNEL = "jarvis_listener";
 
     @Override public void onCreate() {
@@ -32,7 +33,7 @@ public class WakeWordService extends Service {
     }
 
     private void startRecognition() {
-        if (stopping || !SpeechRecognizer.isRecognitionAvailable(this)) return;
+        if (stopping || listeningPaused || !SpeechRecognizer.isRecognitionAvailable(this)) return;
         if (recognizer != null) { recognizer.destroy(); recognizer = null; }
         recognizer = SpeechRecognizer.createSpeechRecognizer(this);
         recognizer.setRecognitionListener(new RecognitionListener() {
@@ -62,25 +63,32 @@ public class WakeWordService extends Service {
             String s = phrase.toLowerCase(Locale.ROOT);
             if (s.contains("hey jarvis") || s.contains("हे जार्विस") ||
                 s.contains("हाय जार्विस") || s.contains("ए जार्विस")) {
-                stopping = true;
+                listeningPaused = true;
+                if (recognizer != null) { recognizer.cancel(); recognizer.destroy(); recognizer = null; }
                 Intent open = new Intent(this, MainActivity.class);
                 open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 open.putExtra("wake_jarvis", true);
                 try { startActivity(open); } catch (Exception ignored) {}
-                stopSelf();
                 return;
             }
         }
     }
 
     private void restart() {
-        if (!stopping && Build.VERSION.SDK_INT >= 23) {
+        if (!stopping && !listeningPaused && Build.VERSION.SDK_INT >= 23) {
             new Handler(Looper.getMainLooper()).postDelayed(this::startRecognition, 900);
         }
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         if (i != null && "STOP".equals(i.getAction())) { stopping = true; stopSelf(); }
+        else if (i != null && "PAUSE".equals(i.getAction())) {
+            listeningPaused = true;
+            if (recognizer != null) { recognizer.cancel(); recognizer.destroy(); recognizer = null; }
+        } else if (i != null && "RESUME".equals(i.getAction())) {
+            listeningPaused = false;
+            startRecognition();
+        }
         return START_STICKY;
     }
 
