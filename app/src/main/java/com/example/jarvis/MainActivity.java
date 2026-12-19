@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
@@ -13,7 +14,10 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.net.URLEncoder;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -57,6 +61,11 @@ public class MainActivity extends Activity {
         torch.setOnClickListener(v -> toggleTorch());
         layout.addView(torch);
 
+        Button search = new Button(this);
+        search.setText("🌐 इंटरनेट पर खोजें");
+        search.setOnClickListener(v -> listen());
+        layout.addView(search);
+
         setContentView(layout);
         tts = new TextToSpeech(this, result -> {
             if (result == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("hi", "IN"));
@@ -80,13 +89,15 @@ public class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (request == SPEECH_REQUEST && result == RESULT_OK && data != null) {
             ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (results != null && !results.isEmpty()) handleCommand(results.get(0).toLowerCase(Locale.ROOT));
+            if (results != null && !results.isEmpty()) handleCommand(results.get(0).trim());
         }
     }
 
-    private void handleCommand(String command) {
-        status.setText("आपने कहा: " + command);
-        if (command.contains("टॉर्च") || command.contains("flashlight")) {
+    private void handleCommand(String raw) {
+        String command = raw.toLowerCase(Locale.ROOT);
+        status.setText("आपने कहा: " + raw);
+
+        if (command.contains("टॉर्च") || command.contains("flashlight") || command.contains("torch")) {
             toggleTorch();
         } else if (command.contains("व्हाट्सएप") || command.contains("whatsapp")) {
             launch("com.whatsapp", "WhatsApp");
@@ -94,11 +105,46 @@ public class MainActivity extends Activity {
             launch("com.android.chrome", "Chrome");
         } else if (command.contains("यूट्यूब") || command.contains("youtube")) {
             launch("com.google.android.youtube", "YouTube");
-        } else if (command.contains("नमस्ते") || command.contains("hello")) {
-            say("नमस्ते! मैं आपका जार्विस हूँ।");
+        } else if (command.contains("समय") || command.contains("टाइम") || command.contains("time")) {
+            String time = new SimpleDateFormat("hh:mm a", Locale.forLanguageTag("hi-IN")).format(new Date());
+            say("अभी समय है " + time);
+        } else if (command.contains("तारीख") || command.contains("दिनांक") || command.contains("date")) {
+            String date = new SimpleDateFormat("dd MMMM yyyy, EEEE", new Locale("hi", "IN")).format(new Date());
+            say("आज " + date + " है।");
+        } else if (command.contains("सेटिंग") || command.contains("settings")) {
+            openIntent(new Intent(android.provider.Settings.ACTION_SETTINGS), "फोन की सेटिंग खोल रहा हूँ।");
+        } else if (command.contains("कॉल") || command.contains("फोन लगाओ") || command.contains("call")) {
+            String number = extractNumber(raw);
+            if (number.isEmpty()) {
+                openIntent(new Intent(Intent.ACTION_DIAL), "डायलर खोल रहा हूँ।");
+            } else {
+                Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number));
+                openIntent(dial, "डायलर में नंबर खोल रहा हूँ।");
+            }
+        } else if (command.contains("अलार्म") || command.contains("alarm")) {
+            Intent alarm = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
+            alarm.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, "JARVIS अलार्म");
+            openIntent(alarm, "अलार्म सेट करने के लिए घड़ी खोल रहा हूँ।");
+        } else if (command.contains("मैप") || command.contains("नक्शा") || command.contains("maps")) {
+            String query = raw.replaceAll("(?i)maps|map|नक्शा|मैप", "").trim();
+            String url = "geo:0,0?q=" + Uri.encode(query.isEmpty() ? "nearby places" : query);
+            openIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(url)), "मैप खोल रहा हूँ।");
+        } else if (command.contains("खोजो") || command.contains("सर्च") || command.contains("search") || command.contains("क्या है") || command.contains("कौन है")) {
+            String query = raw.replaceAll("(?i)jarvis|search|google|खोजो|सर्च|बताओ", "").trim();
+            if (query.isEmpty()) query = raw;
+            try {
+                String url = "https://www.google.com/search?q=" + URLEncoder.encode(query, "UTF-8");
+                openIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(url)), "इंटरनेट पर खोज रहा हूँ।");
+            } catch (Exception e) { say("खोज शुरू नहीं हो पाई।"); }
+        } else if (command.contains("नमस्ते") || command.contains("hello") || command.contains("हेलो")) {
+            say("नमस्ते! मैं आपका जार्विस हूँ। समय, तारीख, टॉर्च, कॉल, अलार्म या इंटरनेट सर्च बोलिए।");
         } else {
-            say("यह कमांड अभी उपलब्ध नहीं है। आप टॉर्च, व्हाट्सएप, क्रोम या यूट्यूब बोल सकते हैं।");
+            say("यह कमांड अभी समझ नहीं आया। आप समय, तारीख, टॉर्च, कॉल, अलार्म, मैप या इंटरनेट पर खोज बोल सकते हैं।");
         }
+    }
+
+    private String extractNumber(String text) {
+        return text.replaceAll("[^0-9+]", "");
     }
 
     private void launch(String packageName, String appName) {
@@ -109,12 +155,22 @@ public class MainActivity extends Activity {
         } else say(appName + " इस फोन में इंस्टॉल नहीं है।");
     }
 
+    private void openIntent(Intent intent, String message) {
+        try {
+            if (intent.resolveActivity(getPackageManager()) != null) {
+                startActivity(intent);
+                say(message);
+            } else say("इस काम के लिए कोई ऐप उपलब्ध नहीं है।");
+        } catch (Exception e) { say("यह काम अभी नहीं हो पाया।"); }
+    }
+
     private void toggleTorch() {
         try {
             CameraManager manager = (CameraManager) getSystemService(CAMERA_SERVICE);
-            String cameraId = manager.getCameraIdList()[0];
+            String[] ids = manager.getCameraIdList();
+            if (ids.length == 0) { say("इस फोन में फ्लैश उपलब्ध नहीं है।"); return; }
             torchOn = !torchOn;
-            manager.setTorchMode(cameraId, torchOn);
+            manager.setTorchMode(ids[0], torchOn);
             say(torchOn ? "टॉर्च चालू कर दी।" : "टॉर्च बंद कर दी।");
         } catch (Exception e) {
             say("टॉर्च नियंत्रित नहीं हो पाई।");
