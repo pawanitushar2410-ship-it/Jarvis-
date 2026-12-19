@@ -88,10 +88,19 @@ public class MainActivity extends Activity {
         search.setOnClickListener(v -> listen());
         layout.addView(search);
 
+        Button alwaysReady = new Button(this);
+        alwaysReady.setText("हमेशा तैयार: Hey JARVIS चालू करें");
+        alwaysReady.setOnClickListener(v -> startWakeListener());
+        layout.addView(alwaysReady);
+
         setContentView(layout);
+        if (getIntent().getBooleanExtra("wake_jarvis", false)) {
+            getIntent().removeExtra("wake_jarvis");
+            status.postDelayed(this::listen, 700);
+        }
     }
 
-    private void listen() {
+    private void startWakeListener() {\n        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {\n            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERMISSION);\n            return;\n        }\n        try {\n            Intent service = new Intent(this, WakeWordService.class);\n            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);\n            else startService(service);\n            say("JARVIS बैकग्राउंड में तैयार है। Hey JARVIS बोलें।");\n        } catch (Exception e) { say("बैकग्राउंड सुनना शुरू नहीं हो पाया।"); }\n    }\n\n    @Override protected void onNewIntent(Intent intent) {\n        super.onNewIntent(intent);\n        setIntent(intent);\n        if (intent.getBooleanExtra("wake_jarvis", false)) {\n            intent.removeExtra("wake_jarvis");\n            status.postDelayed(this::listen, 700);\n        }\n    }\n\n    private void listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             say("इस फोन में आवाज पहचान सेवा उपलब्ध नहीं है। Google ऐप और Speech Services अपडेट करें।");
             return;
