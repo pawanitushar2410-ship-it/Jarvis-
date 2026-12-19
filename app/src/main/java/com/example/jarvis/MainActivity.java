@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
     private static final int SPEECH_REQUEST = 10;
     private static final int AUDIO_PERMISSION = 11;
     private static final int CAMERA_PERMISSION = 12;
+    private static final int NOTIFICATION_PERMISSION = 13;
     private TextView status;
     private TextToSpeech tts;
     private boolean ttsReady = false;
@@ -100,7 +101,40 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void startWakeListener() {\n        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {\n            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERMISSION);\n            return;\n        }\n        try {\n            Intent service = new Intent(this, WakeWordService.class);\n            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);\n            else startService(service);\n            say("JARVIS बैकग्राउंड में तैयार है। Hey JARVIS बोलें।");\n        } catch (Exception e) { say("बैकग्राउंड सुनना शुरू नहीं हो पाया।"); }\n    }\n\n    @Override protected void onNewIntent(Intent intent) {\n        super.onNewIntent(intent);\n        setIntent(intent);\n        if (intent.getBooleanExtra("wake_jarvis", false)) {\n            intent.removeExtra("wake_jarvis");\n            status.postDelayed(this::listen, 700);\n        }\n    }\n\n    private void listen() {
+    private void startWakeListener() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERMISSION);
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+            return;
+        }
+        launchWakeService();
+    }
+
+    private void launchWakeService() {
+        try {
+            Intent service = new Intent(this, WakeWordService.class);
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+            else startService(service);
+            say("JARVIS की बैकग्राउंड सेवा चालू करने की कोशिश की गई है। ऊपर नोटिफिकेशन देखें।");
+        } catch (Exception e) {
+            say("बैकग्राउंड सुनना शुरू नहीं हो पाया। ऐप खुला रखकर फिर कोशिश करें।");
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.getBooleanExtra("wake_jarvis", false)) {
+            intent.removeExtra("wake_jarvis");
+            status.postDelayed(this::listen, 700);
+        }
+    }
+
+    private void listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             say("इस फोन में आवाज पहचान सेवा उपलब्ध नहीं है। Google ऐप और Speech Services अपडेट करें।");
             return;
@@ -127,10 +161,14 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == AUDIO_PERMISSION) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                listen();
+                startWakeListener();
             } else {
-                say("JARVIS चलाने के लिए माइक्रोफोन की अनुमति जरूरी है।");
+                say("हमेशा सुनने के लिए माइक्रोफोन की अनुमति जरूरी है।");
             }
+        } else if (requestCode == NOTIFICATION_PERMISSION) {
+            // Android can run the foreground service even if notification permission is denied,
+            // but the persistent notification may be hidden from the notification drawer.
+            launchWakeService();
         } else if (requestCode == CAMERA_PERMISSION) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 setTorch();
