@@ -4,10 +4,12 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.widget.Button;
@@ -23,12 +25,30 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final int SPEECH_REQUEST = 10;
     private static final int AUDIO_PERMISSION = 11;
+    private static final int CAMERA_PERMISSION = 12;
     private TextView status;
     private TextToSpeech tts;
+    private boolean ttsReady = false;
     private boolean torchOn = false;
+    private String flashCameraId;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        buildUi();
+        tts = new TextToSpeech(this, result -> {
+            if (result == TextToSpeech.SUCCESS) {
+                int language = tts.setLanguage(new Locale("hi", "IN"));
+                ttsReady = language != TextToSpeech.LANG_MISSING_DATA
+                        && language != TextToSpeech.LANG_NOT_SUPPORTED;
+                if (!ttsReady) show("फोन में हिंदी आवाज़ उपलब्ध नहीं है।");
+            } else {
+                show("आवाज़ सेवा शुरू नहीं हो सकी।");
+            }
+        });
+        findFlashCamera();
+    }
+
+    private void buildUi() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setGravity(Gravity.CENTER);
@@ -62,34 +82,63 @@ public class MainActivity extends Activity {
         layout.addView(torch);
 
         Button search = new Button(this);
-        search.setText("🌐 इंटरनेट पर खोजें");
+        search.setText("🌐 बोलकर इंटरनेट पर खोजें");
         search.setOnClickListener(v -> listen());
         layout.addView(search);
 
         setContentView(layout);
-        tts = new TextToSpeech(this, result -> {
-            if (result == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("hi", "IN"));
-        });
     }
 
     private void listen() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            say("इस फोन में आवाज पहचान सेवा उपलब्ध नहीं है। Google ऐप और Speech Services अपडेट करें।");
+            return;
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            show("माइक्रोफोन की अनुमति दें।");
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERMISSION);
             return;
         }
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "JARVIS को आदेश दें");
-        try { startActivityForResult(intent, SPEECH_REQUEST); }
-        catch (Exception e) { say("इस फोन में आवाज पहचान उपलब्ध नहीं है।"); }
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "JARVIS को हिंदी में आदेश दें");
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        try {
+            startActivityForResult(intent, SPEECH_REQUEST);
+        } catch (Exception e) {
+            say("आवाज़ पहचान शुरू नहीं हुई। Google ऐप या Speech Services अपडेट करें।");
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == AUDIO_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                listen();
+            } else {
+                say("JARVIS चलाने के लिए माइक्रोफोन की अनुमति जरूरी है।");
+            }
+        } else if (requestCode == CAMERA_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                setTorch();
+            } else {
+                say("टॉर्च के लिए कैमरा अनुमति जरूरी है।");
+            }
+        }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SPEECH_REQUEST && result == RESULT_OK && data != null) {
-            ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (results != null && !results.isEmpty()) handleCommand(results.get(0).trim());
+        if (request == SPEECH_REQUEST) {
+            if (result == RESULT_OK && data != null) {
+                ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (results != null && !results.isEmpty()) handleCommand(results.get(0).trim());
+                else say("आपकी आवाज़ समझ नहीं आई। फिर कोशिश करें।");
+            } else if (result != RESULT_CANCELED) {
+                say("आवाज़ पहचान में समस्या आई। फिर कोशिश करें।");
+            }
         }
     }
 
@@ -106,7 +155,7 @@ public class MainActivity extends Activity {
         } else if (command.contains("यूट्यूब") || command.contains("youtube")) {
             launch("com.google.android.youtube", "YouTube");
         } else if (command.contains("समय") || command.contains("टाइम") || command.contains("time")) {
-            String time = new SimpleDateFormat("hh:mm a", Locale.forLanguageTag("hi-IN")).format(new Date());
+            String time = new SimpleDateFormat("hh:mm a", new Locale("hi", "IN")).format(new Date());
             say("अभी समय है " + time);
         } else if (command.contains("तारीख") || command.contains("दिनांक") || command.contains("date")) {
             String date = new SimpleDateFormat("dd MMMM yyyy, EEEE", new Locale("hi", "IN")).format(new Date());
@@ -115,12 +164,9 @@ public class MainActivity extends Activity {
             openIntent(new Intent(android.provider.Settings.ACTION_SETTINGS), "फोन की सेटिंग खोल रहा हूँ।");
         } else if (command.contains("कॉल") || command.contains("फोन लगाओ") || command.contains("call")) {
             String number = extractNumber(raw);
-            if (number.isEmpty()) {
-                openIntent(new Intent(Intent.ACTION_DIAL), "डायलर खोल रहा हूँ।");
-            } else {
-                Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number));
-                openIntent(dial, "डायलर में नंबर खोल रहा हूँ।");
-            }
+            Intent dial = number.isEmpty() ? new Intent(Intent.ACTION_DIAL)
+                    : new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number));
+            openIntent(dial, "डायलर खोल रहा हूँ।");
         } else if (command.contains("अलार्म") || command.contains("alarm")) {
             Intent alarm = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
             alarm.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, "JARVIS अलार्म");
@@ -129,7 +175,8 @@ public class MainActivity extends Activity {
             String query = raw.replaceAll("(?i)maps|map|नक्शा|मैप", "").trim();
             String url = "geo:0,0?q=" + Uri.encode(query.isEmpty() ? "nearby places" : query);
             openIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(url)), "मैप खोल रहा हूँ।");
-        } else if (command.contains("खोजो") || command.contains("सर्च") || command.contains("search") || command.contains("क्या है") || command.contains("कौन है")) {
+        } else if (command.contains("खोजो") || command.contains("सर्च") || command.contains("search")
+                || command.contains("क्या है") || command.contains("कौन है")) {
             String query = raw.replaceAll("(?i)jarvis|search|google|खोजो|सर्च|बताओ", "").trim();
             if (query.isEmpty()) query = raw;
             try {
@@ -137,9 +184,9 @@ public class MainActivity extends Activity {
                 openIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(url)), "इंटरनेट पर खोज रहा हूँ।");
             } catch (Exception e) { say("खोज शुरू नहीं हो पाई।"); }
         } else if (command.contains("नमस्ते") || command.contains("hello") || command.contains("हेलो")) {
-            say("नमस्ते! मैं आपका जार्विस हूँ। समय, तारीख, टॉर्च, कॉल, अलार्म या इंटरनेट सर्च बोलिए।");
+            say("नमस्ते! मैं आपका जार्विस हूँ। समय, तारीख, टॉर्च, कॉल, अलार्म, मैप या इंटरनेट सर्च बोलिए।");
         } else {
-            say("यह कमांड अभी समझ नहीं आया। आप समय, तारीख, टॉर्च, कॉल, अलार्म, मैप या इंटरनेट पर खोज बोल सकते हैं।");
+            say("यह कमांड समझ नहीं आया। समय, तारीख, टॉर्च, कॉल, अलार्म, मैप या इंटरनेट पर खोज बोलिए।");
         }
     }
 
@@ -150,8 +197,10 @@ public class MainActivity extends Activity {
     private void launch(String packageName, String appName) {
         Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
         if (launch != null) {
-            startActivity(launch);
-            say(appName + " खोल रहा हूँ।");
+            try {
+                startActivity(launch);
+                say(appName + " खोल रहा हूँ।");
+            } catch (Exception e) { say(appName + " नहीं खुल पाया।"); }
         } else say(appName + " इस फोन में इंस्टॉल नहीं है।");
     }
 
@@ -164,23 +213,56 @@ public class MainActivity extends Activity {
         } catch (Exception e) { say("यह काम अभी नहीं हो पाया।"); }
     }
 
-    private void toggleTorch() {
+    private void findFlashCamera() {
         try {
             CameraManager manager = (CameraManager) getSystemService(CAMERA_SERVICE);
-            String[] ids = manager.getCameraIdList();
-            if (ids.length == 0) { say("इस फोन में फ्लैश उपलब्ध नहीं है।"); return; }
+            for (String id : manager.getCameraIdList()) {
+                CameraCharacteristics c = manager.getCameraCharacteristics(id);
+                Boolean flash = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                if (Boolean.TRUE.equals(flash) && facing != null
+                        && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                    flashCameraId = id;
+                    return;
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void toggleTorch() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+            return;
+        }
+        setTorch();
+    }
+
+    private void setTorch() {
+        if (flashCameraId == null) {
+            say("इस फोन में टॉर्च उपलब्ध नहीं है।");
+            return;
+        }
+        try {
+            CameraManager manager = (CameraManager) getSystemService(CAMERA_SERVICE);
             torchOn = !torchOn;
-            manager.setTorchMode(ids[0], torchOn);
+            manager.setTorchMode(flashCameraId, torchOn);
             say(torchOn ? "टॉर्च चालू कर दी।" : "टॉर्च बंद कर दी।");
         } catch (Exception e) {
-            say("टॉर्च नियंत्रित नहीं हो पाई।");
+            torchOn = false;
+            say("टॉर्च चालू नहीं हुई। कैमरा किसी दूसरी ऐप में खुला हो सकता है।");
         }
     }
 
-    private void say(String message) {
+    private void show(String message) {
         status.setText(message);
-        if (tts != null) tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private void say(String message) {
+        show(message);
+        if (tts != null && ttsReady) {
+            tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
+        }
     }
 
     @Override public void onDestroy() {
