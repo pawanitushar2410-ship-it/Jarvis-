@@ -2,6 +2,8 @@ package com.example.jarvis;
 
 import android.Manifest;
 import android.app.Activity;
+import android.media.AudioManager;
+import android.provider.Settings;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraCharacteristics;
@@ -160,6 +162,28 @@ public class MainActivity extends Activity {
         } else if (command.contains("तारीख") || command.contains("दिनांक") || command.contains("date")) {
             String date = new SimpleDateFormat("dd MMMM yyyy, EEEE", new Locale("hi", "IN")).format(new Date());
             say("आज " + date + " है।");
+        } else if (command.contains("वाईफाई") || command.contains("wi-fi") || command.contains("wifi")) {
+            openIntent(new Intent(Settings.Panel.ACTION_WIFI), "वाई-फाई सेटिंग खोल रहा हूँ।");
+        } else if (command.contains("ब्लूटूथ") || command.contains("bluetooth")) {
+            openIntent(new Intent(Settings.Panel.ACTION_BLUETOOTH), "ब्लूटूथ सेटिंग खोल रहा हूँ।");
+        } else if (command.contains("इंटरनेट") || command.contains("नेटवर्क सेटिंग")) {
+            openIntent(new Intent(Settings.ACTION_WIRELESS_SETTINGS), "नेटवर्क सेटिंग खोल रहा हूँ।");
+        } else if (command.contains("आवाज़ बढ़ाओ") || command.contains("वॉल्यूम बढ़ाओ") || command.contains("volume up")) {
+            adjustVolume(AudioManager.ADJUST_RAISE);
+        } else if (command.contains("आवाज़ कम") || command.contains("वॉल्यूम कम") || command.contains("volume down")) {
+            adjustVolume(AudioManager.ADJUST_LOWER);
+        } else if (command.contains("म्यूट") || command.contains("आवाज़ बंद")) {
+            adjustVolume(AudioManager.ADJUST_MUTE);
+        } else if (command.contains("कैमरा") || command.contains("camera")) {
+            openIntent(new Intent("android.media.action.IMAGE_CAPTURE"), "कैमरा खोल रहा हूँ।");
+        } else if (command.contains("मैसेज भेजो") || command.contains("sms") || command.contains("संदेश")) {
+            Intent sms = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"));
+            openIntent(sms, "मैसेज लिखने के लिए संदेश ऐप खोल रहा हूँ।");
+        } else if (command.contains("ईमेल") || command.contains("email") || command.contains("मेल भेजो")) {
+            Intent email = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"));
+            openIntent(email, "ईमेल लिखने के लिए ऐप खोल रहा हूँ।");
+        } else if (command.contains("फाइल") || command.contains("files") || command.contains("दस्तावेज")) {
+            openIntent(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), "फाइल पिकर खोल रहा हूँ।");
         } else if (command.contains("सेटिंग") || command.contains("settings")) {
             openIntent(new Intent(android.provider.Settings.ACTION_SETTINGS), "फोन की सेटिंग खोल रहा हूँ।");
         } else if (command.contains("कॉल") || command.contains("फोन लगाओ") || command.contains("call")) {
@@ -185,9 +209,38 @@ public class MainActivity extends Activity {
             } catch (Exception e) { say("खोज शुरू नहीं हो पाई।"); }
         } else if (command.contains("नमस्ते") || command.contains("hello") || command.contains("हेलो")) {
             say("नमस्ते! मैं आपका जार्विस हूँ। समय, तारीख, टॉर्च, कॉल, अलार्म, मैप या इंटरनेट सर्च बोलिए।");
+        } else if (command.startsWith("खोलो ") || command.startsWith("open ")) {
+            String appName = raw.replaceFirst("(?i)^(खोलो|open)\\s+", "").trim();
+            launchBySpokenName(appName);
         } else {
-            say("यह कमांड समझ नहीं आया। समय, तारीख, टॉर्च, कॉल, अलार्म, मैप या इंटरनेट पर खोज बोलिए।");
+            say("यह कमांड समझ नहीं आया। ऐप का नाम लेकर खोलो कहें, जैसे खोलो कैलकुलेटर, या वाई-फाई, ब्लूटूथ, कैमरा, मैसेज, ईमेल, वॉल्यूम बोलें।");
         }
+    }
+
+    private void adjustVolume(int direction) {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio != null) {
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
+            say(direction == AudioManager.ADJUST_RAISE ? "आवाज़ बढ़ा दी।" :
+                 direction == AudioManager.ADJUST_LOWER ? "आवाज़ कम कर दी।" : "मीडिया म्यूट कर दिया।");
+        }
+    }
+
+    private void launchBySpokenName(String spokenName) {
+        String wanted = spokenName.toLowerCase(new Locale("hi", "IN")).trim();
+        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (android.content.pm.ResolveInfo info : getPackageManager().queryIntentActivities(query, 0)) {
+            CharSequence label = info.loadLabel(getPackageManager());
+            if (label != null && (label.toString().toLowerCase(new Locale("hi", "IN")).contains(wanted)
+                    || wanted.contains(label.toString().toLowerCase(new Locale("hi", "IN"))))) {
+                Intent launch = getPackageManager().getLaunchIntentForPackage(info.activityInfo.packageName);
+                if (launch != null) {
+                    try { startActivity(launch); say(label + " खोल रहा हूँ।"); return; }
+                    catch (Exception ignored) { }
+                }
+            }
+        }
+        say(spokenName + " नाम का ऐप नहीं मिला। ऐप का सही नाम बोलकर फिर कोशिश करें।");
     }
 
     private String extractNumber(String text) {
